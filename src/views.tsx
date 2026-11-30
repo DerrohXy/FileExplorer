@@ -17,6 +17,7 @@ export interface Crumb {
 }
 
 const enc = encodeURIComponent;
+
 const ICON: Record<Kind, string> = {
     dir: "📁",
     video: "🎬",
@@ -29,12 +30,15 @@ const ICON: Record<Kind, string> = {
 
 export const fmtSize = (n: number) => {
     if (n < 1024) return `${n} B`;
+
     const u = ["KB", "MB", "GB", "TB"];
     let i = -1;
+
     do {
         n /= 1024;
         i++;
     } while (n >= 1024 && i < u.length - 1);
+
     return `${n.toFixed(n < 10 ? 1 : 0)} ${u[i]}`;
 };
 
@@ -48,6 +52,7 @@ export function page(
     opts: { player?: boolean } = {},
 ): string {
     const u = ctx.user;
+
     return Document({
         title: `${title} · File Explorer`,
         htmlProps: { "data-bs-theme": "dark" },
@@ -339,6 +344,7 @@ export function Listing(p: ListProps) {
                 ...o,
             }).map(([k, v]) => [k, String(v)]),
         ).toString();
+
     const th = (key: string, label: string, cls = "") => (
         <th className={cls}>
             <a
@@ -354,6 +360,7 @@ export function Listing(p: ListProps) {
             </a>
         </th>
     );
+
     return (
         <>
             <table className="table table-hover align-middle mb-2">
@@ -452,6 +459,7 @@ export interface ViewerProps {
 
 export function ViewerPage(p: ViewerProps) {
     const av = p.kind === "video" || p.kind === "audio";
+
     return (
         <>
             <Crumbs items={p.crumbs} />
@@ -719,6 +727,7 @@ export const UserEditPage = (p: {
 }) => {
     const self = p.u.id === p.ctx.user!.id,
         act = `/admin/users/${p.u.id}`;
+
     return (
         <>
             <h4 className="mb-3">

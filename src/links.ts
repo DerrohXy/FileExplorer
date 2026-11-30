@@ -38,6 +38,7 @@ export function verifyToken(
     const [u, e, s] = token.split(".");
     const userId = Number(u),
         exp = Number(e);
+
     if (
         !Number.isInteger(userId) ||
         !Number.isInteger(exp) ||
@@ -45,8 +46,10 @@ export function verifyToken(
         exp < Date.now() / 1000
     )
         return null;
+
     const want = Buffer.from(sig(userId, exp, gid, segs.join("/"))),
         got = Buffer.from(s);
+
     return want.length === got.length && crypto.timingSafeEqual(want, got)
         ? userId
         : null;

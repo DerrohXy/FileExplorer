@@ -78,6 +78,7 @@ export const extOf = (name: string) =>
 /** Files with an unknown extension are "other": listed, but never served. */
 export function info(name: string): { kind: Kind; mime: string } {
     const t = T[extOf(name)];
+
     return t
         ? { kind: t[0], mime: t[1] }
         : { kind: "other", mime: "application/octet-stream" };

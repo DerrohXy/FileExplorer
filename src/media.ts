@@ -11,19 +11,24 @@ const bundled = (pkg: string): string | null => {
         return null;
     }
 };
+
 let ffmpegBin = "ffmpeg",
     ffprobeBin = "ffprobe";
 let available = false;
+
 export const ffmpegAvailable = () => available;
+
 const works = (bin: string) =>
     run(bin, ["-version"]).then(
         () => true,
         () => false,
     );
+
 async function firstWorking(cands: (string | null | undefined)[]) {
     for (const c of cands) if (c && (await works(c))) return c;
     return null;
 }
+
 /** Order: explicit FFMPEG_PATH/FFPROBE_PATH only, else the system binary, else the bundled npm one. */
 export async function detectFfmpeg() {
     const f = await firstWorking(
@@ -31,23 +36,29 @@ export async function detectFfmpeg() {
             ? [process.env.FFMPEG_PATH]
             : ["ffmpeg", bundled("@ffmpeg-installer/ffmpeg")],
     );
+
     const p = await firstWorking(
         process.env.FFPROBE_PATH
             ? [process.env.FFPROBE_PATH]
             : ["ffprobe", bundled("@ffprobe-installer/ffprobe")],
     );
+
     available = !!f && !!p;
+
     if (available) {
         ffmpegBin = f!;
         ffprobeBin = p!;
     }
+
     return available;
 }
+
 export const ffmpegSource = () => (available ? `${ffmpegBin}` : "none");
 
 // limit concurrent ffmpeg jobs
 let active = 0;
 const MAX = Number(process.env.MAX_FFMPEG || 3);
+
 export const acquire = () => (active < MAX ? (active++, true) : false);
 export const release = () => {
     active = Math.max(0, active - 1);
@@ -64,6 +75,7 @@ export interface Stream {
     textSub: boolean;
     attachedPic: boolean;
 }
+
 export interface ProbeInfo {
     duration: number | null;
     format: string;
@@ -98,7 +110,9 @@ export async function probe(file: string): Promise<ProbeInfo> {
         ],
         { timeout: 20_000, maxBuffer: 8e6 },
     );
+
     const j = JSON.parse(stdout);
+
     const streams: Stream[] = (j.streams ?? []).flatMap((s: any): Stream[] => {
         const type =
             s.codec_type === "subtitle"
@@ -108,7 +122,9 @@ export async function probe(file: string): Promise<ProbeInfo> {
                   : s.codec_type === "video"
                     ? "video"
                     : null;
+
         if (!type) return [];
+
         const fps =
             s.avg_frame_rate && s.avg_frame_rate !== "0/0"
                 ? (() => {
@@ -116,6 +132,7 @@ export async function probe(file: string): Promise<ProbeInfo> {
                       return b ? Math.round((a / b) * 100) / 100 : 0;
                   })()
                 : 0;
+
         const detail =
             type === "video"
                 ? [
@@ -133,6 +150,7 @@ export async function probe(file: string): Promise<ProbeInfo> {
                         .filter(Boolean)
                         .join(" · ")
                   : "";
+
         return [
             {
                 index: s.index,
@@ -147,8 +165,10 @@ export async function probe(file: string): Promise<ProbeInfo> {
             },
         ];
     });
+
     const t = j.format?.tags ?? {};
     const pick = (k: string) => t[k] ?? t[k.toUpperCase()];
+
     return {
         duration: j.format?.duration ? Number(j.format.duration) : null,
         format: j.format?.format_long_name ?? "",
@@ -178,13 +198,16 @@ export async function toVtt(
         "webvtt",
         "pipe:1",
     ];
+
     const { stdout } = await run(ffmpegBin, args, {
         encoding: "buffer",
         timeout: 120_000,
         maxBuffer: 20e6,
     });
+
     return stdout as unknown as Buffer;
 }
+
 export const srtToVtt = (t: string) =>
     "WEBVTT\n\n" +
     t
@@ -236,6 +259,7 @@ export function startRemux(
         "mp4",
         "pipe:1",
     ];
+
     return spawn(ffmpegBin, args, { stdio: ["ignore", "pipe", "ignore"] });
 }
 
@@ -244,9 +268,11 @@ export interface Sidecar {
     label: string;
     lang: string;
 }
+
 /** Subtitle files next to a video: "Movie.srt", "Movie.en.srt", "Movie.fr.forced.vtt" ... */
 export function findSidecars(videoName: string, names: string[]): Sidecar[] {
     const stem = videoName.replace(/\.[^.]+$/, "");
+
     return names
         .filter(
             (n) =>
@@ -258,6 +284,7 @@ export function findSidecars(videoName: string, names: string[]): Sidecar[] {
             const lang = /^[a-z]{2,3}(-[A-Za-z]+)?$/.test(mid.split(".")[0])
                 ? mid.split(".")[0]
                 : "";
+
             return { file: n, label: mid || "Subtitles", lang };
         });
 }
