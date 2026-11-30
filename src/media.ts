@@ -1,28 +1,53 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { promisify } from "node:util";
+import { createRequire } from "node:module";
 const run = promisify(execFile);
 
-export const FFMPEG = process.env.FFMPEG_PATH || "ffmpeg";
-const FFPROBE = process.env.FFPROBE_PATH || "ffprobe";
-let available = false;
-
-export const ffmpegAvailable = () => available;
-
-export async function detectFfmpeg() {
+const req = createRequire(import.meta.url);
+const bundled = (pkg: string): string | null => {
     try {
-        await run(FFPROBE, ["-version"]);
-        await run(FFMPEG, ["-version"]);
-        available = true;
+        return req(pkg).path as string;
     } catch {
-        available = false;
+        return null;
+    }
+};
+let ffmpegBin = "ffmpeg",
+    ffprobeBin = "ffprobe";
+let available = false;
+export const ffmpegAvailable = () => available;
+const works = (bin: string) =>
+    run(bin, ["-version"]).then(
+        () => true,
+        () => false,
+    );
+async function firstWorking(cands: (string | null | undefined)[]) {
+    for (const c of cands) if (c && (await works(c))) return c;
+    return null;
+}
+/** Order: explicit FFMPEG_PATH/FFPROBE_PATH only, else the system binary, else the bundled npm one. */
+export async function detectFfmpeg() {
+    const f = await firstWorking(
+        process.env.FFMPEG_PATH
+            ? [process.env.FFMPEG_PATH]
+            : ["ffmpeg", bundled("@ffmpeg-installer/ffmpeg")],
+    );
+    const p = await firstWorking(
+        process.env.FFPROBE_PATH
+            ? [process.env.FFPROBE_PATH]
+            : ["ffprobe", bundled("@ffprobe-installer/ffprobe")],
+    );
+    available = !!f && !!p;
+    if (available) {
+        ffmpegBin = f!;
+        ffprobeBin = p!;
     }
     return available;
 }
+export const ffmpegSource = () => (available ? `${ffmpegBin}` : "none");
 
 // limit concurrent ffmpeg jobs
 let active = 0;
 const MAX = Number(process.env.MAX_FFMPEG || 3);
-
 export const acquire = () => (active < MAX ? (active++, true) : false);
 export const release = () => {
     active = Math.max(0, active - 1);
@@ -61,7 +86,7 @@ const TEXT_SUBS = new Set([
 
 export async function probe(file: string): Promise<ProbeInfo> {
     const { stdout } = await run(
-        FFPROBE,
+        ffprobeBin,
         [
             "-v",
             "error",
@@ -153,14 +178,13 @@ export async function toVtt(
         "webvtt",
         "pipe:1",
     ];
-    const { stdout } = await run(FFMPEG, args, {
+    const { stdout } = await run(ffmpegBin, args, {
         encoding: "buffer",
         timeout: 120_000,
         maxBuffer: 20e6,
     });
     return stdout as unknown as Buffer;
 }
-
 export const srtToVtt = (t: string) =>
     "WEBVTT\n\n" +
     t
@@ -168,8 +192,7 @@ export const srtToVtt = (t: string) =>
         .replace(/\r\n?/g, "\n")
         .replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, "$1.$2");
 
-/** Fragmented-MP4 stream with a chosen audio track.
- * Video is copied when already H.264, otherwise re-encoded. */
+/** Fragmented-MP4 stream with a chosen audio track. Video is copied when already H.264, otherwise re-encoded. */
 export function startRemux(
     file: string,
     audioIndex: number | null,
@@ -213,7 +236,7 @@ export function startRemux(
         "mp4",
         "pipe:1",
     ];
-    return spawn(FFMPEG, args, { stdio: ["ignore", "pipe", "ignore"] });
+    return spawn(ffmpegBin, args, { stdio: ["ignore", "pipe", "ignore"] });
 }
 
 export interface Sidecar {
@@ -221,7 +244,6 @@ export interface Sidecar {
     label: string;
     lang: string;
 }
-
 /** Subtitle files next to a video: "Movie.srt", "Movie.en.srt", "Movie.fr.forced.vtt" ... */
 export function findSidecars(videoName: string, names: string[]): Sidecar[] {
     const stem = videoName.replace(/\.[^.]+$/, "");

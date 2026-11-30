@@ -19,23 +19,109 @@
     var info = null,
         triedCompat = false;
 
+    // Can this browser decode the codec INSIDE the file? (an .mp4/.mkv is only a container)
+    var TYPES = {
+        h264: ['video/mp4; codecs="avc1.640028"'],
+        hevc: [
+            'video/mp4; codecs="hvc1.1.6.L93.B0"',
+            'video/mp4; codecs="hev1.1.6.L93.B0"',
+        ],
+        vp8: ['video/webm; codecs="vp8"'],
+        vp9: ['video/webm; codecs="vp9"'],
+        av1: ['video/mp4; codecs="av01.0.05M.08"'],
+        aac: ['audio/mp4; codecs="mp4a.40.2"'],
+        mp3: ["audio/mpeg"],
+        opus: ['audio/ogg; codecs="opus"', 'audio/webm; codecs="opus"'],
+        vorbis: ['audio/ogg; codecs="vorbis"'],
+        flac: ["audio/flac"],
+        alac: ['audio/mp4; codecs="alac"'],
+        ac3: ['audio/mp4; codecs="ac-3"'],
+        eac3: ['audio/mp4; codecs="ec-3"'],
+        pcm_s16le: ["audio/wav"],
+        pcm_s24le: ["audio/wav"],
+        pcm_u8: ["audio/wav"],
+    };
+    var probeEl = document.createElement("video");
+    function canDecode(st) {
+        var list = TYPES[st.codec];
+        return (
+            !!list &&
+            list.some(function (t) {
+                return !!probeEl.canPlayType(t);
+            })
+        ); // unknown codecs (dts, vc1, mpeg2...) = no
+    }
+    var ERR = {
+        1: "aborted",
+        2: "network error",
+        3: "decode error",
+        4: "format not supported",
+    };
+    function checkPlayable() {
+        if (mode.remux || triedCompat) return;
+        var v = info
+            ? info.streams.filter(function (s) {
+                  return s.type === "video" && !s.attachedPic;
+              })[0]
+            : null;
+        var bad = [];
+        if (info) {
+            var aud = info.streams.filter(function (s) {
+                return s.type === "audio";
+            });
+            var da =
+                aud.filter(function (s) {
+                    return s.default;
+                })[0] || aud[0];
+            if (v && !canDecode(v)) bad.push(v.codec + " video");
+            if (da && !canDecode(da)) bad.push(da.codec + " audio");
+        }
+        // some browsers accept the file but silently show nothing (e.g. HEVC): sound plays, picture width stays 0.
+        // This works even without probe info (no ffmpeg on the server).
+        if (
+            !bad.length &&
+            cfg.kind === "video" &&
+            player.readyState() >= 1 &&
+            player.videoWidth() === 0 &&
+            (!info || v)
+        )
+            bad.push("video");
+        if (!bad.length) return;
+        triedCompat = true;
+        var what =
+            "this file’s " +
+            bad.join(" and ") +
+            " (the container is fine, the codec inside isn’t supported by your browser)";
+        if (cfg.ffmpeg) {
+            notice(
+                "Your browser can’t decode " +
+                    what +
+                    ", so the server is converting it on the fly. Use the seek slider below the player.",
+            );
+            enterRemux(null);
+        } else {
+            notice(
+                "Your browser can’t decode " +
+                    what +
+                    ". The server has no ffmpeg for automatic conversion; use “Copy link” below to open it in VLC/mpv, or install ffmpeg.",
+            );
+        }
+    }
+
     function el(tag, text, cls) {
         var e = document.createElement(tag);
         if (text) e.textContent = text;
         if (cls) e.className = cls;
         return e;
     }
-
     function notice(msg) {
         var n = $("notice");
         n.textContent = msg || "";
         n.classList.toggle("d-none", !msg);
     }
-
     function absTime() {
         return (mode.remux ? mode.start : 0) + (player.currentTime() || 0);
     }
-
     function fmt(t) {
         t = Math.floor(t);
         var h = Math.floor(t / 3600),
@@ -47,7 +133,6 @@
             String(s).padStart(2, "0")
         );
     }
-
     function label(st) {
         return (
             [st.lang && st.lang.toUpperCase(), st.title, st.codec]
@@ -62,7 +147,6 @@
             ? "&shift=" + Math.floor(mode.start)
             : "";
     }
-
     function addSub(name, lang, url) {
         player.addRemoteTextTrack(
             {
@@ -74,7 +158,6 @@
             false,
         );
     }
-
     function reloadSubs() {
         var t = player.remoteTextTracks();
         for (var i = t.length - 1; i >= 0; i--)
@@ -105,7 +188,6 @@
             type: "video/mp4",
         };
     }
-
     function load(play) {
         player.src(source());
         reloadSubs();
@@ -116,14 +198,12 @@
             if (p && p.catch) p.catch(function () {});
         }
     }
-
     function enterRemux(audioIdx) {
         var t = absTime(),
             playing = !player.paused();
         mode = { remux: true, audio: audioIdx, start: t };
         load(playing);
     }
-
     function useOriginal() {
         var t = absTime(),
             playing = !player.paused();
@@ -146,7 +226,6 @@
         mode.start = Number(this.value);
         load(true);
     });
-
     player.on("timeupdate", function () {
         if (!mode.remux) return;
         var r = $("remux-range"),
@@ -170,7 +249,6 @@
             })[0] || a[0];
         return d && d.index;
     }
-
     function renderPanel() {
         var box = $("tracks");
         box.textContent = "";
@@ -276,27 +354,36 @@
         }
     }
 
-    // ---- playback failures: unsupported format/container -> server stream, else suggest an external player ----
+    // ---- hard playback failures ----
     player.on("error", function () {
-        if (!player.error()) return;
+        var err = player.error();
+        if (!err) return;
         if (!mode.remux && cfg.ffmpeg && !triedCompat) {
             triedCompat = true;
             notice(
-                "Your browser can’t play this format directly, so the server is converting it on the fly (use the seek slider below the player).",
+                "Your browser couldn’t play this file directly (" +
+                    (ERR[err.code] || "error " + err.code) +
+                    "), so the server is converting it on the fly. Use the seek slider below the player.",
             );
             player.error(null);
             enterRemux(null);
         } else {
             notice(
-                "This browser can’t play this file. Use “Copy link” below to open it in an external player such as VLC or mpv.",
+                "Playback failed (" +
+                    (ERR[err.code] || "error " + err.code) +
+                    "). Use “Copy link” below to open this file in an external player such as VLC or mpv" +
+                    (cfg.ffmpeg
+                        ? "."
+                        : ", or install ffmpeg on the server for automatic conversion."),
             );
         }
     });
+    player.on("loadedmetadata", checkPlayable);
+    player.on("playing", checkPlayable);
 
     // ---- initial load ----
     player.src(source());
     reloadSubs();
-
     fetch(cfg.probeUrl, { credentials: "same-origin" })
         .then(function (r) {
             if (!r.ok) throw new Error(r.status);
@@ -307,6 +394,7 @@
             reloadSubs();
             renderPanel();
             toggleSeek();
+            checkPlayable();
         })
         .catch(function (e) {
             $("tracks").textContent =

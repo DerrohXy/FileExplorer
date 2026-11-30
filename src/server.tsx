@@ -36,38 +36,28 @@ const CSP =
     "font-src 'self' data:; frame-src 'self'; connect-src 'self' blob:; " +
     "worker-src 'self' blob:; object-src 'none'; base-uri 'none'; " +
     "frame-ancestors 'self'; form-action 'self'";
-
 app.use((req, res, next) => {
     res.set({
         "X-Frame-Options": "SAMEORIGIN",
         "X-Content-Type-Options": "nosniff",
         "Referrer-Policy": "same-origin",
     });
-    if (!req.path.startsWith("/raw/")) res.set("Content-Security-Policy", CSP);
-    // /raw sets its own per file type
+    if (!req.path.startsWith("/raw/")) res.set("Content-Security-Policy", CSP); // /raw sets its own per file type
     next();
 });
-
 const NM = path.resolve("node_modules");
-
 app.use("/vendor/videojs", express.static(path.join(NM, "video.js/dist")));
-
 app.use(
     "/vendor/bootstrap",
     express.static(path.join(NM, "bootstrap/dist/css")),
 );
-
 app.use("/static", express.static(path.resolve("public")));
-
 app.use((_req, res, next) => {
     res.set("Cache-Control", "no-store");
     next();
 }); // listings must always be live
-
 app.use(express.urlencoded({ extended: false, limit: "1mb" }));
-
 app.use(loadSession);
-
 app.use(csrfCheck);
 
 // ---------- helpers ----------
@@ -81,7 +71,6 @@ const ctxOf = (req: Request): V.Ctx => ({
     ok: s(req.query.ok) || undefined,
     err: s(req.query.err) || undefined,
 });
-
 const send = (
     req: Request,
     res: Response,
@@ -90,9 +79,7 @@ const send = (
     status = 200,
     opts: { player?: boolean } = {},
 ) => SendHTML(res, V.page(ctxOf(req), title, content, opts), status);
-
 const enc = encodeURIComponent;
-
 const urlOf = (prefix: string, gid: string, segs: string[]) =>
     `/${prefix}/${gid}${segs.map((x) => "/" + enc(x)).join("")}`;
 const segsOf = (req: Request): string[] => {
@@ -111,7 +98,6 @@ function flash(res: Response, dest: string, kind: "ok" | "err", msg: string) {
     u.searchParams.set(kind, msg);
     res.redirect(u.pathname + u.search);
 }
-
 const act =
     (
         dflt: (req: Request) => string,
@@ -137,7 +123,6 @@ async function target(req: Request) {
     const { real, st } = await F.resolveIn(loc, segs);
     return { gid, loc, segs, real, st };
 }
-
 type Target = Awaited<ReturnType<typeof target>>;
 
 function logFile(req: Request, res: Response, action: D.LogAction, t: Target) {
@@ -158,7 +143,6 @@ function logFile(req: Request, res: Response, action: D.LogAction, t: Target) {
 app.get("/login", (req, res) =>
     req.user ? res.redirect("/") : send(req, res, "Sign in", <V.LoginPage />),
 );
-
 app.post("/login", (req, res) => {
     const ip = req.ip ?? "?";
     if (loginBlocked(ip))
@@ -184,17 +168,14 @@ app.post("/login", (req, res) => {
     });
     res.redirect("/");
 });
-
 app.post("/logout", (req, res) => {
     if (req.sid) D.deleteSession(req.sid);
     res.clearCookie("sid", { path: "/" });
     res.redirect("/login");
 });
-
 app.get("/account", requireAuth, (req, res) =>
     send(req, res, "Account", <V.AccountPage ctx={ctxOf(req)} />),
 );
-
 app.post(
     "/account",
     requireAuth,
@@ -220,7 +201,6 @@ app.post(
 
 // ---------- activity logs ----------
 const LOG_PAGE = 100;
-
 function logPage(
     req: Request,
     res: Response,
@@ -246,11 +226,9 @@ function logPage(
         />,
     );
 }
-
 app.get("/account/log", requireAuth, (req, res) =>
     logPage(req, res, req.user!.id, "My activity", "/account/log", false),
 );
-
 app.get("/admin/log", requireAdmin, (req, res) => {
     const uid = req.query.user ? Number(req.query.user) : null;
     const u = uid !== null ? D.getUser(uid) : null;
@@ -418,7 +396,6 @@ function rawAuth(req: Request, res: Response, next: NextFunction) {
     res.locals.via = "link";
     next();
 }
-
 app.get("/raw/:gid{/*rel}", rawAuth, async (req, res, next) => {
     const t = await target(req);
     if (!t.st.isFile()) throw new F.NotFound();
@@ -486,7 +463,6 @@ async function avTarget(req: Request) {
         throw new F.NotFound();
     return t;
 }
-
 app.get("/probe/:gid{/*rel}", requireAuth, async (req, res) => {
     const t = await avTarget(req);
     if (!M.ffmpegAvailable())
@@ -499,7 +475,6 @@ app.get("/probe/:gid{/*rel}", requireAuth, async (req, res) => {
         res.status(502).json({ error: "Could not read this file's tracks" });
     }
 });
-
 app.get("/sub/:gid{/*rel}", requireAuth, async (req, res) => {
     const t = await avTarget(req),
         q = req.query,
@@ -545,7 +520,6 @@ app.get("/sub/:gid{/*rel}", requireAuth, async (req, res) => {
         res.status(502).send("Could not convert subtitle");
     }
 });
-
 app.get("/stream/:gid{/*rel}", requireAuth, async (req, res) => {
     const t = await avTarget(req),
         q = req.query;
@@ -601,7 +575,6 @@ app.get("/admin/users", requireAdmin, (req, res) =>
         <V.UsersPage ctx={ctxOf(req)} users={D.listUsers()} />,
     ),
 );
-
 app.post(
     "/admin/users",
     requireAdmin,
@@ -617,7 +590,6 @@ app.post(
         },
     ),
 );
-
 app.get("/admin/users/:id", requireAdmin, async (req, res) => {
     const u = D.getUser(Number(P(req).id));
     if (!u)
@@ -644,9 +616,7 @@ app.get("/admin/users/:id", requireAdmin, async (req, res) => {
         <V.UserEditPage ctx={ctxOf(req)} u={u} grants={grants} roots={roots} />,
     );
 });
-
 const userUrl = (req: Request) => `/admin/users/${P(req).id}`;
-
 app.post(
     "/admin/users/:id",
     requireAdmin,
@@ -659,7 +629,6 @@ app.post(
         return "Saved";
     }),
 );
-
 app.post(
     "/admin/users/:id/grant",
     requireAdmin,
@@ -672,7 +641,6 @@ app.post(
         return "Access granted";
     }),
 );
-
 app.post(
     "/admin/users/:id/revoke",
     requireAdmin,
@@ -681,7 +649,6 @@ app.post(
         return "Access revoked";
     }),
 );
-
 app.post(
     "/admin/users/:id/delete",
     requireAdmin,
@@ -696,7 +663,6 @@ app.post(
         },
     ),
 );
-
 app.get("/admin/dirs", requireAdmin, async (req, res) =>
     res.json(await F.suggestDirs(Number(req.query.root), s(req.query.q))),
 );
@@ -711,7 +677,6 @@ app.use((req, res) =>
         404,
     ),
 );
-
 app.use((err: any, req: Request, res: Response, _next: NextFunction) => {
     const nf =
         err instanceof F.NotFound ||
@@ -770,7 +735,7 @@ M.detectFfmpeg().then(() =>
             `\n  Roots: ${F.ROOTS.map((r) => `${r.name}=${r.path}`).join(", ")}`,
         );
         console.log(
-            `  ffmpeg/ffprobe: ${M.ffmpegAvailable() ? "available (tracks, embedded subtitles, compatibility stream)" : "not found (basic playback only)"}\n`,
+            `  ffmpeg/ffprobe: ${M.ffmpegAvailable() ? `available at ${M.ffmpegSource()} (tracks, embedded subtitles, conversion)` : "not found (basic playback only)"}\n`,
         );
     }),
 );
